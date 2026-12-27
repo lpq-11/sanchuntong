@@ -60,5 +60,231 @@
   })();
   </script>
 
+  <!-- 三仓通：计量单位下拉选择增强（静态增强，不依赖重新构建） -->
+  <script>
+﻿(function () {
+  "use strict";
+  if (window.__sctUnitPickerLoaded) return;
+  window.__sctUnitPickerLoaded = true;
+
+  var FALLBACK_UNITS = ["个","件","套","台","只","把","根","条","张","卷","米","千克","升","箱","盒","包","桶","瓶","提","对","组","块","支","罐"];
+
+  var style = document.createElement("style");
+  style.id = "sct-unit-picker-style";
+  style.textContent = [
+    ".sct-unit-field { position: relative !important; }",
+    "input.sct-unit-input { padding-right: 42px !important; }",
+    ".sct-unit-toggle {",
+    "  position: absolute; right: 5px; width: 34px; height: 34px; padding: 0; margin: 0;",
+    "  display: inline-flex; align-items: center; justify-content: center;",
+    "  border: none; border-radius: 9px; background: transparent; color: #667085;",
+    "  cursor: pointer; z-index: 3; -webkit-tap-highlight-color: transparent;",
+    "}",
+    ".sct-unit-toggle svg { width: 16px; height: 16px; transition: transform .16s ease; pointer-events: none; }",
+    ".sct-unit-toggle:hover { background: #eef4f2; color: #0f766e; }",
+    ".sct-unit-toggle[aria-expanded='true'] { background: #eef8f6; color: #0f766e; }",
+    ".sct-unit-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }",
+    ".sct-unit-toggle:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }",
+    ".sct-unit-menu {",
+    "  display: none; position: absolute; left: 0; right: 0; z-index: 90; padding: 10px;",
+    "  background: #fff; border: 1px solid #d2ddd8; border-radius: 14px;",
+    "  box-shadow: 0 16px 42px rgba(5, 25, 21, .18);",
+    "}",
+    ".sct-unit-menu.open { display: block; }",
+    ".sct-unit-title { display: flex; justify-content: space-between; gap: 8px; padding: 0 4px 7px; font-size: 11.5px; color: #667085; line-height: 1.45; }",
+    ".sct-unit-title span:last-child { color: #98a2b3; font-size: 11px; white-space: nowrap; }",
+    ".sct-unit-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }",
+    ".sct-unit-option {",
+    "  height: 34px; padding: 0 4px; border: 1px solid #e3ebe8; border-radius: 9px;",
+    "  background: #fbfdfc; color: #344054; font-size: 13px; font-weight: 600; line-height: 1;",
+    "  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;",
+    "  -webkit-tap-highlight-color: transparent;",
+    "}",
+    ".sct-unit-option:hover { background: #eef8f6; border-color: #bcdbd3; color: #0b5e58; }",
+    ".sct-unit-option.selected { border-color: #0f766e; background: #eef8f6; color: #0b5e58; }",
+    ".sct-unit-option:focus-visible { outline: 2px solid #0f766e; outline-offset: 1px; }",
+    ".sct-unit-tip { margin-top: 8px; padding-top: 7px; border-top: 1px dashed #e4ece9; font-size: 11px; color: #98a2b3; line-height: 1.5; }",
+    "@media screen and (max-width: 960px) {",
+    "  input.sct-unit-input { padding-right: 46px !important; }",
+    "  .sct-unit-toggle { width: 38px; height: 38px; }",
+    "  .sct-unit-option { height: 38px; font-size: 14px; }",
+    "}",
+    "@media (prefers-reduced-motion: reduce) { .sct-unit-toggle svg { transition: none; } }"
+  ].join("\n");
+  document.head.appendChild(style);
+
+  function unitValues() {
+    var dl = document.getElementById("unit-options");
+    if (dl && dl.options) {
+      var vals = Array.prototype.map.call(dl.options, function (o) { return o.value; }).filter(Boolean);
+      if (vals.length) return vals;
+    }
+    return FALLBACK_UNITS.slice();
+  }
+
+  function closeMenu(menu) {
+    if (!menu) return;
+    menu.classList.remove("open");
+    var field = menu.parentElement;
+    if (field) {
+      var b = field.querySelector(".sct-unit-toggle");
+      if (b) b.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function closeAll(except) {
+    var list = document.querySelectorAll(".sct-unit-menu.open");
+    for (var i = 0; i < list.length; i++) if (list[i] !== except) closeMenu(list[i]);
+  }
+
+  function setInputValue(input, value) {
+    var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function enhance(input) {
+    if (!input || !input.isConnected) return;
+    var field = input.closest(".field");
+    if (!field) return;
+    if (input.getAttribute("data-sct-unit") === "1") {
+      if (field.querySelector(".sct-unit-toggle") && field.querySelector(".sct-unit-menu")) return;
+    }
+    input.setAttribute("data-sct-unit", "1");
+    if (input.hasAttribute("list")) input.removeAttribute("list");
+    input.classList.add("sct-unit-input");
+    field.classList.add("sct-unit-field");
+    // 清掉之前可能残留的按钮/菜单（例如 React 局部替换后）
+    Array.prototype.forEach.call(field.querySelectorAll(":scope > .sct-unit-toggle, :scope > .sct-unit-menu"), function (n) { n.remove(); });
+
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sct-unit-toggle";
+    btn.setAttribute("aria-label", "选择常用计量单位");
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("title", "选择常用计量单位");
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>';
+
+    var menu = document.createElement("div");
+    menu.className = "sct-unit-menu";
+    menu.setAttribute("role", "listbox");
+    menu.setAttribute("aria-label", "常用计量单位");
+
+    function place() {
+      if (!input.isConnected) return;
+      var fr = field.getBoundingClientRect();
+      var ir = input.getBoundingClientRect();
+      btn.style.top = Math.round(ir.top - fr.top + (ir.height - btn.offsetHeight) / 2) + "px";
+      btn.style.right = Math.max(2, Math.round(fr.right - ir.right + 4)) + "px";
+      menu.style.top = Math.round(ir.bottom - fr.top + 6) + "px";
+    }
+    input.__sctUnitPlace = place;
+
+    function build() {
+      menu.textContent = "";
+      var title = document.createElement("div");
+      title.className = "sct-unit-title";
+      var t1 = document.createElement("span"); t1.textContent = "选择常用单位";
+      var units = unitValues();
+      var t2 = document.createElement("span"); t2.textContent = "共 " + units.length + " 个";
+      title.appendChild(t1); title.appendChild(t2);
+      menu.appendChild(title);
+
+      var grid = document.createElement("div");
+      grid.className = "sct-unit-grid";
+      var current = input.value.trim();
+      units.forEach(function (u) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "sct-unit-option" + (u === current ? " selected" : "");
+        b.setAttribute("role", "option");
+        b.setAttribute("aria-selected", u === current ? "true" : "false");
+        b.dataset.unit = u;
+        b.textContent = u;
+        b.addEventListener("click", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          setInputValue(input, u);
+          closeMenu(menu);
+          btn.focus({ preventScroll: true });
+        });
+        grid.appendChild(b);
+      });
+      menu.appendChild(grid);
+
+      var tip = document.createElement("div");
+      tip.className = "sct-unit-tip";
+      tip.textContent = "没找到？关闭后直接在单位框里输入其他单位即可。";
+      menu.appendChild(tip);
+    }
+
+    function openMenu() {
+      closeAll(menu);
+      build();
+      place();
+      menu.classList.add("open");
+      btn.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(function () {
+        var r = menu.getBoundingClientRect();
+        var safeBottom = window.innerHeight - (window.innerWidth <= 960 ? 84 : 16);
+        if (r.bottom > safeBottom) window.scrollBy(0, Math.ceil(r.bottom - safeBottom));
+        else if (r.top < 8) window.scrollBy(0, Math.floor(r.top - 8));
+      });
+    }
+
+    btn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (menu.classList.contains("open")) closeMenu(menu); else openMenu();
+    });
+    input.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowDown" && !menu.classList.contains("open")) {
+        ev.preventDefault();
+        openMenu();
+      }
+    });
+
+    // 如果 React 重新加上 list 属性（例如强行重新渲染），把它去掉，避免浏览器原生 datalist 箭头再次出现。
+    var attrObserver = new MutationObserver(function () {
+      if (input.hasAttribute("list")) input.removeAttribute("list");
+      place();
+    });
+    attrObserver.observe(input, { attributes: true, attributeFilter: ["list"] });
+
+    field.appendChild(btn);
+    field.appendChild(menu);
+    requestAnimationFrame(place);
+  }
+
+  function enhanceAll() {
+    document.querySelectorAll('input[list="unit-options"], input[data-sct-unit="1"]').forEach(enhance);
+  }
+
+  document.addEventListener("click", function (ev) {
+    var list = document.querySelectorAll(".sct-unit-menu.open");
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (!m.parentElement || !m.parentElement.contains(ev.target)) closeMenu(m);
+    }
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") closeAll(null);
+  });
+  window.addEventListener("resize", function () {
+    document.querySelectorAll('input[data-sct-unit="1"]').forEach(function (i) { if (i.__sctUnitPlace) i.__sctUnitPlace(); });
+  }, { passive: true });
+
+  var scheduled = false;
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(function () { scheduled = false; enhanceAll(); });
+  }
+  new MutationObserver(schedule).observe(document.documentElement, { childList: true, subtree: true });
+  enhanceAll();
+})();
+
+  </script>
 </body>
 </html>
